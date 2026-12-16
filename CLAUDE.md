@@ -38,3 +38,21 @@ $env:MAVEN_OPTS = '-Dstdout.encoding=UTF-8'
 ```
 
 `stdout.encoding` is supported by the JDK 25 this project targets.
+
+## Commits
+
+Commit messages follow the [Conventional Commits](https://www.conventionalcommits.org/) format:
+
+```
+<type>(<scope>): <description>
+
+<optional body>
+
+<optional footers>
+```
+
+- `type` is one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
+- `scope` is optional and names the area changed, e.g. `book`, `library`, `member`, `pom`.
+- The description is in French, in the present tense (`ajoute`, `corrige`), starts with a lowercase letter and has no final period, e.g. `feat(member): ajoute la réservation de livres`.
+- A breaking change adds `!` after the type or scope (`feat(book)!: ...`) and a `BREAKING CHANGE:` footer explaining it.
+- One commit per logical change: do not mix, for example, a feature and an unrelated documentation fix.
