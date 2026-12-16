@@ -14,8 +14,6 @@ Early-stage Maven project (`com.example:library-management`). Code lives in the 
 
 ## Commands
 
-Maven is not on the `PATH`. Call it by its full path: `C:\dev\apache-maven-3.10.3\bin\mvn.cmd` (in Git Bash: `/c/dev/apache-maven-3.10.3/bin/mvn`). The commands below write `mvn` for short.
-
 ```bash
 mvn compile                                   # compile main sources
 mvn test                                      # run all tests
@@ -34,7 +32,7 @@ On Windows, the accents printed by `exec:java` come out garbled (`ajout�s`). T
 ```powershell
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $env:MAVEN_OPTS = '-Dstdout.encoding=UTF-8'
-& "C:\dev\apache-maven-3.10.3\bin\mvn.cmd" compile exec:java
+mvn compile exec:java
 ```
 
 `stdout.encoding` is supported by the JDK 25 this project targets.
