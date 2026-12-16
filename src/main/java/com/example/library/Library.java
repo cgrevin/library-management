@@ -41,7 +41,7 @@ public class Library {
 
     public List<Book> getAvailableBooks() {
         return books.stream()
-                .filter(book -> !book.isBorrowed())
+                .filter(book -> !book.isBorrowed() && !book.isReserved())
                 .toList();
     }
 }

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-Early-stage Maven project (`com.example:library-management`). Code lives in the `com.example.library` package, using the standard Maven layout (`src/main/java`, `src/test/java`). `Book` holds a book's data and its borrowed state; `Library` manages a list of books. `Book.borrow()`/`returnBook()` throw `IllegalStateException` on invalid state changes, and `Library` delegates to them, adding `IllegalArgumentException` when an ISBN is not found. Each class has a matching JUnit 5 test class (`BookTest`, `LibraryTest`).
+Early-stage Maven project (`com.example:library-management`). Code lives in the `com.example.library` package, using the standard Maven layout (`src/main/java`, `src/test/java`). `Book` holds a book's data and its borrowed state; `Library` manages a list of books. `Book.borrow()`/`returnBook()` throw `IllegalStateException` on invalid state changes, and `Library` delegates to them, adding `IllegalArgumentException` when an ISBN is not found. `Member` has a limit (`maxLoans`, strictly positive) shared by loans and reservations: borrowed + reserved books never exceed `maxLoans`, so the number of books a member can still reserve is `getRemainingCapacity()`. `Member.reserve(Book...)` is all-or-nothing. A book carries only a reserved flag (`Book.reserve()`/`cancelReservation()`), and `Book.borrow()` refuses a reserved book; `Member.borrow()` turns the member's own reservation into a loan. A book can be reserved while borrowed by someone else, and `Library.getAvailableBooks()` excludes reserved books. `Member` is not yet linked to `Library`. Each class has a matching JUnit 5 test class (`BookTest`, `LibraryTest`).
 
 ## Stack
 

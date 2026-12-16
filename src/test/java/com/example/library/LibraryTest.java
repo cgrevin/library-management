@@ -124,6 +124,21 @@ class LibraryTest {
     }
 
     @Test
+    void availableBooksExcludeReservedOnes() {
+        etranger.reserve();
+
+        assertEquals(List.of(petitPrince, volDeNuit), library.getAvailableBooks());
+    }
+
+    @Test
+    void borrowBookReservedThrowsIllegalStateException() {
+        etranger.reserve();
+
+        assertThrows(IllegalStateException.class, () -> library.borrowBook("333"));
+        assertFalse(etranger.isBorrowed());
+    }
+
+    @Test
     void returnedBookIsAvailableAgain() {
         library.borrowBook("111");
         library.returnBook("111");

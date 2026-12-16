@@ -69,6 +69,57 @@ class BookTest {
     }
 
     @Test
+    void newBookIsNotReserved() {
+        assertFalse(book.isReserved());
+    }
+
+    @Test
+    void reserveMarksBookAsReserved() {
+        book.reserve();
+
+        assertTrue(book.isReserved());
+    }
+
+    @Test
+    void reserveTwiceThrowsIllegalStateException() {
+        book.reserve();
+
+        assertThrows(IllegalStateException.class, book::reserve);
+    }
+
+    @Test
+    void borrowedBookCanBeReserved() {
+        book.borrow();
+
+        book.reserve();
+
+        assertTrue(book.isBorrowed());
+        assertTrue(book.isReserved());
+    }
+
+    @Test
+    void borrowReservedBookThrowsIllegalStateException() {
+        book.reserve();
+
+        assertThrows(IllegalStateException.class, book::borrow);
+        assertFalse(book.isBorrowed());
+    }
+
+    @Test
+    void cancelReservationMarksBookAsNotReserved() {
+        book.reserve();
+
+        book.cancelReservation();
+
+        assertFalse(book.isReserved());
+    }
+
+    @Test
+    void cancelReservationNotReservedThrowsIllegalStateException() {
+        assertThrows(IllegalStateException.class, book::cancelReservation);
+    }
+
+    @Test
     void toStringContainsAllFields() {
         String text = book.toString();
 
@@ -77,5 +128,6 @@ class BookTest {
         assertTrue(text.contains("Antoine de Saint-Exupéry"));
         assertTrue(text.contains("1943"));
         assertTrue(text.contains("isBorrowed=false"));
+        assertTrue(text.contains("isReserved=false"));
     }
 }

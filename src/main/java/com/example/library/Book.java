@@ -7,6 +7,7 @@ public class Book {
     private final String author;
     private final int publicationYear;
     private boolean isBorrowed;
+    private boolean isReserved;
 
     public Book(String isbn, String title, String author, int publicationYear) {
         this.isbn = isbn;
@@ -14,6 +15,7 @@ public class Book {
         this.author = author;
         this.publicationYear = publicationYear;
         this.isBorrowed = false;
+        this.isReserved = false;
     }
 
     public String getIsbn() {
@@ -36,11 +38,32 @@ public class Book {
         return isBorrowed;
     }
 
+    public boolean isReserved() {
+        return isReserved;
+    }
+
     public void borrow() {
         if (isBorrowed) {
             throw new IllegalStateException("Le livre \"" + title + "\" est déjà emprunté.");
         }
+        if (isReserved) {
+            throw new IllegalStateException("Le livre \"" + title + "\" est réservé.");
+        }
         isBorrowed = true;
+    }
+
+    public void reserve() {
+        if (isReserved) {
+            throw new IllegalStateException("Le livre \"" + title + "\" est déjà réservé.");
+        }
+        isReserved = true;
+    }
+
+    public void cancelReservation() {
+        if (!isReserved) {
+            throw new IllegalStateException("Le livre \"" + title + "\" n'est pas réservé.");
+        }
+        isReserved = false;
     }
 
     public void returnBook() {
@@ -58,6 +81,7 @@ public class Book {
                 + ", author='" + author + '\''
                 + ", publicationYear=" + publicationYear
                 + ", isBorrowed=" + isBorrowed
+                + ", isReserved=" + isReserved
                 + '}';
     }
 }
