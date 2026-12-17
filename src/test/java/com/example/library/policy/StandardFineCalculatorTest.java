@@ -1,6 +1,7 @@
 package com.example.library.policy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -82,8 +83,8 @@ class StandardFineCalculatorTest {
     @ParameterizedTest(name = "tarif {0}, plafond {1}, {2} jours -> {3}")
     @CsvSource({
         "0.15,  5.00, 3,  0.45",
-        "0.125, 100,  3,  0.38",   // 0.375 arrondi au pair le plus proche
-        "0.125, 100,  1,  0.12",   // 0.125 arrondi au pair le plus proche
+        "0.125, 100,  3,  0.38",   // 0.375 -> 0.38 (le pair est au-dessus : même résultat qu'avec HALF_UP)
+        "0.125, 100,  1,  0.12",   // 0.125 -> 0.12 (le pair est au-dessous : HALF_UP donnerait 0.13)
         "1,     2.5,  10, 2.50",
         "0,     10,   30, 0.00",
     })
@@ -91,6 +92,21 @@ class StandardFineCalculatorTest {
         FineCalculator custom = new StandardFineCalculator(new BigDecimal(rate), new BigDecimal(cap));
 
         assertEquals(new BigDecimal(expected), custom.compute(days));
+    }
+
+    @ParameterizedTest(name = "tarif {0}, plafond {1}, {2} jours -> {3} (HALF_UP donnerait {4})")
+    @CsvSource({
+        "0.125, 100,   1,  0.12, 0.13",   // 0.125
+        "0.125, 100,   5,  0.62, 0.63",   // 0.625
+        "1,     2.345, 10, 2.34, 2.35",   // plafond 2.345 atteint, arrondi après plafonnement
+    })
+    void computeRoundsHalfToEvenNotHalfUp(String rate, String cap, long days, String expected, String halfUp) {
+        FineCalculator custom = new StandardFineCalculator(new BigDecimal(rate), new BigDecimal(cap));
+
+        BigDecimal amount = custom.compute(days);
+
+        assertEquals(new BigDecimal(expected), amount);
+        assertNotEquals(new BigDecimal(halfUp), amount);
     }
 
     @ParameterizedTest(name = "tarif [{0}], plafond [{1}] refusés")

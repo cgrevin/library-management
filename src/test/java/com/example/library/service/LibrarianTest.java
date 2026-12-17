@@ -1,6 +1,7 @@
 package com.example.library.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -174,17 +175,54 @@ class LibrarianTest {
         assertThrows(IllegalStateException.class, () -> librarian.collectFine(fine));
     }
 
-    @Test
-    void collectFineOfAnotherLibraryThrowsIllegalArgumentException() {
+    /** Amende de 1,20 générée dans une autre bibliothèque, avec son propre catalogue et ses membres. */
+    private Fine foreignFine() {
         MutableClock otherClock = new MutableClock(FIXED);
         Library other = newLibrary(otherClock);
         Librarian otherLibrarian = new Librarian("B9", "Paul", other);
         other.addBook(new Book("111", "Le Petit Prince", 1943, book.getCategory(), book.getAuthors().getFirst()));
         other.registerMember(new RegularMember("M1", "Alice", "alice@example.com"));
-        Fine foreign = lateFine(other, otherClock, otherLibrarian);
+        return lateFine(other, otherClock, otherLibrarian);
+    }
+
+    @Test
+    void collectFineOfAnotherLibraryThrowsIllegalArgumentException() {
+        Fine foreign = foreignFine();
 
         assertThrows(IllegalArgumentException.class, () -> librarian.collectFine(foreign));
-        assertEquals(false, foreign.isPaid());
+        assertFalse(foreign.isPaid());
+    }
+
+    @Test
+    void collectFineRefusedForForeignFineEvenWhenLibraryHasOwnFines() {
+        Fine own = lateFine(library, clock, librarian);
+        Fine foreign = foreignFine();
+
+        assertThrows(IllegalArgumentException.class, () -> librarian.collectFine(foreign));
+
+        assertFalse(foreign.isPaid());
+        assertFalse(own.isPaid());
+    }
+
+    @Test
+    void collectFineFindsTheRightFineAmongSeveral() {
+        library.registerMember(new RegularMember("M2", "Bob", "bob@example.com"));
+        librarian.addCopy(book);
+        librarian.addCopy(book);
+        Loan aliceLoan = library.borrow("111", "M1");
+        Loan bobLoan = library.borrow("111", "M2");
+        clock.advanceDays(20);
+        Fine aliceFine = library.giveBack(aliceLoan.getCopy().getCopyId()).orElseThrow();   // 6 jours : 1,20
+        clock.advanceDays(5);
+        Fine bobFine = library.giveBack(bobLoan.getCopy().getCopyId()).orElseThrow();       // 11 jours : 2,20
+
+        BigDecimal collected = librarian.collectFine(bobFine);
+
+        assertEquals(new BigDecimal("2.20"), collected);
+        assertTrue(bobFine.isPaid());
+        assertFalse(aliceFine.isPaid());
+        assertEquals(new BigDecimal("1.20"), library.findMember("M1").unpaidFines());
+        assertEquals(new BigDecimal("0.00"), library.findMember("M2").unpaidFines());
     }
 
     @Test

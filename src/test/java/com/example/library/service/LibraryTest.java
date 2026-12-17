@@ -201,6 +201,23 @@ class LibraryTest {
         assertEquals(CopyStatus.RESERVED, bobLoan.getCopy().getStatus());
     }
 
+    @Test
+    void borrowWhileOwnReservationStillWaitingThrowsIllegalStateException() {
+        Reservation reservation = library.reserve("444", "M1");
+        // Exemplaire créé directement sur le livre : la bibliothèque ne l'a pas proposé à la réservation.
+        BookCopy copy = sisyphe.addCopy("X1");
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> library.borrow("444", "M1"));
+
+        assertTrue(refused.getMessage().contains("attend encore"));
+        assertTrue(reservation.isActive());
+        assertFalse(reservation.isFulfilled());
+        assertEquals(CopyStatus.AVAILABLE, copy.getStatus());
+        assertTrue(alice.getLoans().isEmpty());
+        verifyNoInteractions(notifier);
+    }
+
     @ParameterizedTest(name = "{0} : {1} emprunts puis refus")
     @CsvSource({
         "REGULAR, 3",
@@ -386,6 +403,20 @@ class LibraryTest {
     }
 
     @Test
+    void giveBackWithReservationOnAnotherBookLeavesCopyAvailable() {
+        Reservation reservation = library.reserve("444", "M1");
+        Loan bobLoan = library.borrow("333", "M2");
+
+        library.giveBack(bobLoan.getCopy().getCopyId());
+
+        assertEquals(CopyStatus.AVAILABLE, bobLoan.getCopy().getStatus());
+        assertEquals(1, etranger.availableCopies());
+        assertTrue(reservation.isActive());
+        assertFalse(reservation.isFulfilled());
+        verifyNoInteractions(notifier);
+    }
+
+    @Test
     void giveBackUnknownCopyThrowsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> library.giveBack("C999"));
     }
@@ -452,6 +483,22 @@ class LibraryTest {
         library.renew(loan.getCopy().getCopyId());
 
         assertEquals(TODAY.plusDays(28), loan.getDueDate());
+    }
+
+    @Test
+    void renewAllowedOnceWaitingReservationIsFulfilledByAnotherCopy() {
+        Loan aliceLoan = library.borrow("111", "M1");
+        Loan bobLoan = library.borrow("111", "M2");
+        Reservation chloeReservation = library.reserve("111", "M3");
+        assertThrows(IllegalStateException.class, () -> library.renew(aliceLoan.getCopy().getCopyId()));
+
+        library.giveBack(bobLoan.getCopy().getCopyId());
+        library.renew(aliceLoan.getCopy().getCopyId());
+
+        assertEquals(Optional.of(bobLoan.getCopy()), chloeReservation.getFulfilledBy());
+        assertTrue(chloeReservation.isPending());
+        assertEquals(TODAY.plusDays(28), aliceLoan.getDueDate());
+        assertEquals(1, aliceLoan.getRenewalCount());
     }
 
     @Test
@@ -621,6 +668,43 @@ class LibraryTest {
         assertThrows(IllegalArgumentException.class, () -> new Library(policy, null, notifier, FIXED));
         assertThrows(IllegalArgumentException.class, () -> new Library(policy, calculator, null, FIXED));
         assertThrows(IllegalArgumentException.class, () -> new Library(policy, calculator, notifier, null));
+    }
+
+    @Test
+    void generatedLoanAndReservationIdsAreSequential() {
+        Loan first = library.borrow("111", "M1");
+        Loan second = library.borrow("333", "M2");
+        Reservation reservation = library.reserve("333", "M1");
+        clock.advanceDays(15);
+
+        Fine fine = library.giveBack(second.getCopy().getCopyId()).orElseThrow();
+
+        assertEquals("L1", first.getId());
+        assertEquals("L2", second.getId());
+        assertEquals("R1", reservation.getId());
+        assertEquals("L2-F", fine.getId());
+    }
+
+    @Test
+    void libraryUsesInjectedLoanPolicyAndFineCalculator() {
+        FineCalculator euroPerDay = days -> new BigDecimal("1.00").multiply(BigDecimal.valueOf(days));
+        Library custom = new Library(new LoanPolicy(7, 0), euroPerDay, notifier, clock);
+        Book chute = new Book("555", "La Chute", 1956, roman, camus);
+        chute.addCopy("K1");
+        custom.addBook(chute);
+        custom.registerMember(new RegularMember("M1", "Alice", "alice@example.com"));
+
+        Loan loan = custom.borrow("555", "M1");
+
+        assertEquals(TODAY.plusDays(7), loan.getDueDate());
+        assertThrows(IllegalStateException.class, () -> custom.renew("K1"));
+        assertEquals(0, loan.getRenewalCount());
+
+        clock.advanceDays(10);
+        Fine fine = custom.giveBack("K1").orElseThrow();
+
+        assertEquals(3, fine.getDaysLate());
+        assertEquals(new BigDecimal("3.00"), fine.getAmount());
     }
 
     @Test
