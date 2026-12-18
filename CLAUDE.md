@@ -26,6 +26,55 @@ Notifications and reservations: `Notifier.send(member, message)` is injected thr
 
 Library: `Library` is constructed with a `LoanPolicy`, a `FineCalculator`, a `Notifier` and a `java.time.Clock` (`today()` = `LocalDate.now(clock)`; tests use `Clock.fixed(...)`, or `support.MutableClock` to move time forward). It aggregates books (unique ISBN, unique copy ids across the catalog) and members (unique id), and owns the loans and reservations it creates, with generated ids `L1`, `R1`, `C1`. `borrow(isbn, memberId)` lends the copy set aside for this member if there is one (even at full capacity, since the reservation becomes the loan), otherwise the first `AVAILABLE` copy. `giveBack(copyId)` closes the loan at today's date, returns the fine if late, and gives the copy to the oldest waiting reservation of that book. `reserve(isbn, memberId)` is only for a book with no `AVAILABLE` copy (otherwise it is refused: borrow it instead); the reservation then waits. `renew(copyId)` renews the active loan of that copy at today's date, and is refused while a reservation is waiting for the book. Borrowing and reserving are refused when the member has unpaid fines or has reached the limit. A member may borrow several copies of the same book (each counts against the limit), but may not reserve a book they already borrow, nor reserve the same book twice. `search(SearchCriteria)` filters by partial title or author (case-insensitive), category code and availability. `Librarian` works in one library: `addCopy(book)` (unique id, then offered to waiting reservations), `removeCopy(copyId)` and `collectFine(fine)` (only fines of its library).
 
+## Carte du projet
+
+### Packages et rôle des classes
+
+Sources dans `src/main/java/com/example/library/`, tests en miroir dans `src/test/java/com/example/library/`.
+
+| Package | Classe | Rôle |
+|---|---|---|
+| racine | `LibraryApp` | Démo `exec:java` : scénario complet avec une horloge de démo (`DemoClock`) que l'on fait avancer. |
+| `model` | `Author`, `Category` | Auteur et catégorie (code) d'un livre ; gardent la liste de leurs livres en phase avec `Book`. |
+| `model` | `Book` | Livre (ISBN unique) : 1..n auteurs, 1 catégorie, compose ses `BookCopy` (`addCopy`, `removeCopy`, `availableCopies`). |
+| `model` | `BookCopy`, `CopyStatus` | Exemplaire et son statut `AVAILABLE` / `BORROWED` / `RESERVED` / `LOST` (seul état emprunté/réservé). |
+| `model` | `Member` (abstraite), `RegularMember`, `StudentMember`, `PremiumMember`, `MembershipType` | Membre, ses emprunts, réservations, capacité restante et amendes impayées. |
+| `model` | `Loan`, `LoanStatus` | Emprunt : échéance, renouvellement, rappel, retour (`close`) et création de l'amende. |
+| `model` | `Fine` | Amende d'un emprunt rendu en retard (constructeur package-private, créée par `Loan`), `pay()`. |
+| `model` | `Reservation` | Réservation d'un livre : `cancel`, `fulfill(copy)` (met de côté et notifie), `collect`. |
+| `policy` | `LoanPolicy` | Durée de prêt, nombre de renouvellements, calcul d'échéance, `canBorrow(member)`. |
+| `policy` | `FineCalculator`, `StandardFineCalculator` | Stratégie de calcul d'amende et tarif standard. |
+| `notification` | `Notifier`, `EmailNotifier` | Envoi de messages au membre ; `EmailNotifier` imprime un e-mail simulé sur un `PrintStream`. |
+| `service` | `Library` | Point d'entrée : catalogue, membres, `borrow`, `giveBack`, `renew`, `reserve`, `search`. Ids générés `L1`, `R1`, `C1`. |
+| `service` | `Librarian` | Bibliothécaire d'une `Library` : `addCopy`, `removeCopy`, `collectFine`. |
+| `service` | `SearchCriteria` | Critères de recherche : `all()`, `withTitle`, `withAuthor`, `withCategory`, `onlyAvailable()`. |
+
+### Règles métier
+
+- **Politique de prêt** (`LoanPolicy`, par défaut) : prêt de 14 jours, 2 renouvellements au plus. Un renouvellement ajoute 14 jours à l'échéance ; il est refusé si l'emprunt est clos, en retard, au maximum de renouvellements, ou (dans `Library.renew`) si une réservation attend ce livre.
+- **Limites par type de membre** (`maxLoans()`) : `REGULAR` 3, `STUDENT` 5, `PREMIUM` 10. La limite porte sur emprunts en cours + réservations en attente. Un membre ayant des amendes impayées ne peut ni emprunter ni réserver.
+- **Amendes** (`StandardFineCalculator`) : 0,20 par jour de retard, plafonnées à 10,00. L'amende est créée par `Loan.close` seulement si le retour est en retard ; elle est encaissée par `Librarian.collectFine` (uniquement les amendes de sa bibliothèque).
+- **Réservations** : uniquement pour un livre sans exemplaire `AVAILABLE`, pas pour un livre déjà emprunté par le membre, ni deux fois le même livre. Un exemplaire qui revient (`giveBack`) ou est ajouté (`Librarian.addCopy`) va à la plus ancienne réservation en attente : il passe `RESERVED` et le membre est notifié. Seul ce membre peut ensuite l'emprunter, même à pleine capacité. Anomalie connue, non corrigée : voir [docs/anomalie-borrow.md](docs/anomalie-borrow.md).
+
+### Commandes
+
+```bash
+mvn -q compile      # compilation
+mvn clean test      # tests
+```
+
+### Outils de test
+
+- JUnit Jupiter 5 (tests paramétrés `@EnumSource`, classes `@Nested`).
+- Mockito (`@ExtendWith(MockitoExtension.class)`, `@Mock`), surtout pour `Notifier` ; sinon le faux `support.RecordingNotifier`.
+- Horloge de test : `Clock.fixed(Instant.parse("2026-01-05T10:00:00Z"), ZoneOffset.UTC)`, ou `support.MutableClock` (`advanceDays(n)`) pour simuler un retard.
+- Autres aides de `support` : `Fixtures` (`memberOfType`, `inStatus`), `ReferenceDelay` (retards de référence et amende attendue).
+
+### Règles à respecter
+
+- L'horloge est injectée (`java.time.Clock`, dans le constructeur de `Library`) ; la date du jour s'obtient par `LocalDate.now(clock)` (`Library.today()`). N'appelez **jamais** `LocalDate.now()` directement ; les méthodes du modèle reçoivent la date en paramètre.
+- Les montants sont des `BigDecimal` à 2 décimales (`RoundingMode.HALF_EVEN`), jamais des `double`.
+
 ## Stack
 
 - Java 25 (set via `maven.compiler.release`). A JDK 25 or later is required to build. Do not use APIs newer than JDK 25.
