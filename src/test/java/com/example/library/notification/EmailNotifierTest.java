@@ -1,6 +1,7 @@
 package com.example.library.notification;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -31,11 +32,35 @@ class EmailNotifierTest {
     }
 
     @Test
-    void sendPrintsSimulatedEmailWithRecipientAndMessage() {
+    void sendPrintsSimulatedEmailWithRecipientIdMaskedAddressAndMessage() {
         notifier.send(alice, "Votre livre est disponible.");
 
-        assertEquals("[E-mail simulé via smtp.example.com] À : Alice Martin <alice@example.com>"
+        assertEquals("[E-mail simulé via smtp.example.com] À : M1 <a***@example.com>"
                 + " | Votre livre est disponible." + System.lineSeparator(), printed());
+    }
+
+    @Test
+    void sendPrintsNeitherNameNorFullAddress() {
+        notifier.send(alice, "Rappel");
+
+        assertFalse(printed().contains("Alice"));
+        assertFalse(printed().contains("Martin"));
+        assertFalse(printed().contains("alice@example.com"));
+    }
+
+    @ParameterizedTest(name = "[{0}] masquée en [{1}]")
+    @CsvSource(value = {
+        "alice@example.com, a***@example.com",
+        "a@example.com, a***@example.com",
+        "jean.dupont@mail.example.org, j***@mail.example.org",
+        "x@y@example.com, x***@example.com",
+        "@example.com, ***",
+        "sans-arobase, ***",
+        "'', ***",
+        "NULL, ***"
+    }, nullValues = "NULL")
+    void maskEmailKeepsFirstCharacterAndDomainOnly(String email, String expected) {
+        assertEquals(expected, EmailNotifier.maskEmail(email));
     }
 
     @Test

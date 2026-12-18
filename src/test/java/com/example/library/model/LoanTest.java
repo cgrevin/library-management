@@ -5,7 +5,19 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.endsWith;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
+import com.example.library.notification.Notifier;
 import com.example.library.policy.FineCalculator;
 import com.example.library.policy.LoanPolicy;
 import com.example.library.policy.StandardFineCalculator;
@@ -14,14 +26,20 @@ import com.example.library.support.ReferenceDelay;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 class LoanTest {
 
@@ -291,8 +309,8 @@ class LoanTest {
     void dueReminderWhenOverdueGivesDaysLate() {
         loan.sendDueReminder(LocalDate.of(2026, 1, 25));
 
-        assertEquals("\"Le Petit Prince\" devait être rendu le 2026-01-15 : retard de 10 jour(s).",
-                notifier.last().message());
+        assertEquals("\"Le Petit Prince\" devait être rendu le 2026-01-15 : retard de 10 jour(s)."
+                + " Amende due à ce jour : 2,00 €.", notifier.last().message());
     }
 
     @Test
@@ -315,6 +333,232 @@ class LoanTest {
     @Test
     void dueReminderWithNullDateThrowsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> loan.sendDueReminder(null));
+    }
+
+    // --- accruedFine (amende accumulée, sans Fine) ---
+
+    @ParameterizedTest(name = "{0} jour(s) par rapport à l'échéance -> amende accumulée {1}")
+    @CsvSource({
+        "-14, 0.00",   // jour de l'emprunt
+        "-1,  0.00",
+        "0,   0.00",   // le jour de l'échéance n'est pas un retard
+        "1,   0.20",
+        "10,  2.00",
+        "45,  9.00",
+        "49,  9.80",
+        "50,  10.00",  // plafond atteint
+        "51,  10.00",
+        "137, 10.00",
+    })
+    void accruedFineFollowsDaysLateAtGivenDate(long daysAfterDueDate, String expected) {
+        BigDecimal accrued = loan.accruedFine(DUE_DATE.plusDays(daysAfterDueDate));
+
+        assertEquals(new BigDecimal(expected), accrued);
+    }
+
+    @ParameterizedTest(name = "{0} : amende accumulée = amende du retour le même jour")
+    @EnumSource(ReferenceDelay.class)
+    void accruedFineEqualsFineGeneratedByCloseOnSameDay(ReferenceDelay delay) {
+        LocalDate date = DUE_DATE.plusDays(delay.days());
+
+        BigDecimal accrued = loan.accruedFine(date);
+        Optional<Fine> fine = loan.close(date);
+
+        assertEquals(delay.expectedFine(), accrued);
+        assertEquals(fine.map(Fine::getAmount).orElse(new BigDecimal("0.00")), accrued);
+    }
+
+    @ParameterizedTest(name = "{0} jour(s) par rapport à l'échéance -> compute({1})")
+    @CsvSource({
+        "-5, 0",
+        "0,  0",
+        "1,  1",
+        "60, 60",
+    })
+    void accruedFineDelegatesToInjectedFineCalculator(long daysAfterDueDate, long expectedDaysLate) {
+        List<Long> received = new ArrayList<>();
+        FineCalculator recording = days -> {
+            received.add(days);
+            return new BigDecimal("7.77");
+        };
+        Loan custom = new Loan("L2", member, copy.getBook().addCopy("C2"), BORROWED_AT, policy, recording, notifier);
+
+        BigDecimal accrued = custom.accruedFine(DUE_DATE.plusDays(daysAfterDueDate));
+
+        assertEquals(List.of(expectedDaysLate), received);
+        assertEquals(new BigDecimal("7.77"), accrued);
+    }
+
+    @Test
+    void accruedFineFollowsRenewedDueDate() {
+        loan.renew(LocalDate.of(2026, 1, 10));   // échéance repoussée au 2026-01-29
+
+        assertEquals(new BigDecimal("0.00"), loan.accruedFine(LocalDate.of(2026, 1, 29)));
+        assertEquals(new BigDecimal("0.80"), loan.accruedFine(LocalDate.of(2026, 2, 2)));
+    }
+
+    @Test
+    void accruedFineCreatesNoFineAndChangesNothing() {
+        loan.accruedFine(DUE_DATE.plusDays(10));
+
+        assertEquals(Optional.empty(), loan.getFine());
+        assertEquals(LoanStatus.ACTIVE, loan.getStatus());
+        assertEquals(CopyStatus.BORROWED, copy.getStatus());
+        assertEquals(new BigDecimal("0.00"), member.unpaidFines());
+        assertTrue(notifier.sent().isEmpty());
+    }
+
+    @Test
+    void accruedFineWithNullDateThrowsIllegalArgumentException() {
+        assertThrows(IllegalArgumentException.class, () -> loan.accruedFine(null));
+    }
+
+    @ParameterizedTest(name = "emprunt rendu le {0} : amende accumulée refusée")
+    @ValueSource(strings = {"2026-01-10", "2026-01-25"})
+    void accruedFineOnClosedLoanThrowsIllegalStateException(LocalDate returnDate) {
+        loan.close(returnDate);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> loan.accruedFine(returnDate));
+
+        assertTrue(refused.getMessage().contains("clos"));
+    }
+
+    /**
+     * Message du rappel d'échéance envoyé directement par {@link Loan#sendDueReminder(LocalDate)},
+     * vérifié sur un mock Mockito du {@link Notifier} (ce {@code notifier} masque le faux de la classe englobante).
+     */
+    @Nested
+    @ExtendWith(MockitoExtension.class)
+    class DueReminderMessages {
+
+        private static final String RETURN_REMINDER = "\"Le Petit Prince\" est à rendre au plus tard le 2026-01-15.";
+
+        @Mock
+        private Notifier notifier;
+
+        private Loan reminderLoan;
+
+        @BeforeEach
+        void setUp() {
+            reminderLoan = new Loan("L2", member, copy.getBook().addCopy("C2"), BORROWED_AT, policy, calculator,
+                    notifier);
+        }
+
+        @ParameterizedTest(name = "{0} jour(s) de retard -> amende annoncée {1} €")
+        @CsvSource({
+            "1,  '0,20'",
+            "10, '2,00'",
+            "45, '9,00'",
+            "49, '9,80'",
+            "50, '10,00'",   // plafond atteint
+            "51, '10,00'",
+        })
+        void overdueReminderAnnouncesAccruedFineWithDecimalComma(long daysLate, String amount) {
+            reminderLoan.sendDueReminder(DUE_DATE.plusDays(daysLate));
+
+            verify(notifier).send(same(member), eq("\"Le Petit Prince\" devait être rendu le 2026-01-15 : retard de "
+                    + daysLate + " jour(s). Amende due à ce jour : " + amount + " €."));
+            verifyNoMoreInteractions(notifier);
+        }
+
+        @ParameterizedTest(name = "Locale par défaut {0} : montant au format 2,00 €")
+        @ValueSource(strings = {"fr-FR", "en-US", "de-CH"})
+        void overdueReminderAmountFormatDoesNotDependOnDefaultLocale(String languageTag) {
+            Locale base = Locale.getDefault();
+            Locale display = Locale.getDefault(Locale.Category.DISPLAY);
+            Locale format = Locale.getDefault(Locale.Category.FORMAT);
+            Locale.setDefault(Locale.forLanguageTag(languageTag));
+            try {
+                reminderLoan.sendDueReminder(DUE_DATE.plusDays(10));
+            } finally {
+                Locale.setDefault(base);
+                Locale.setDefault(Locale.Category.DISPLAY, display);
+                Locale.setDefault(Locale.Category.FORMAT, format);
+            }
+
+            verify(notifier).send(same(member), endsWith(" Amende due à ce jour : 2,00 €."));
+        }
+
+        @Test
+        void overdueReminderUsesInjectedFineCalculatorEvenWhenItChargesNothing() {
+            Loan free = new Loan("L3", member, copy.getBook().addCopy("C3"), BORROWED_AT, policy,
+                    days -> new BigDecimal("0.00"), notifier);
+
+            free.sendDueReminder(DUE_DATE.plusDays(3));
+
+            verify(notifier).send(same(member), endsWith("retard de 3 jour(s). Amende due à ce jour : 0,00 €."));
+        }
+
+        @ParameterizedTest(name = "rappel direct le {0} : pas de fenêtre de 3 jours à ce niveau")
+        @ValueSource(strings = {"2026-01-01", "2026-01-11"})
+        void directReminderLongBeforeDueDateStillGivesReturnDate(LocalDate today) {
+            reminderLoan.sendDueReminder(today);
+
+            verify(notifier).send(same(member), eq(RETURN_REMINDER));
+            verifyNoMoreInteractions(notifier);
+        }
+
+        @Test
+        void reminderOnDueDateIsNotAnOverdueNotice() {
+            reminderLoan.sendDueReminder(DUE_DATE);
+
+            verify(notifier).send(same(member), eq(RETURN_REMINDER));
+            verify(notifier, never()).send(any(), contains("Amende"));
+        }
+
+        @Test
+        void directReminderPropagatesNotifierFailure() {
+            RuntimeException failure = new IllegalStateException("SMTP indisponible");
+            doThrow(failure).when(notifier).send(same(member), anyString());
+
+            RuntimeException thrown = assertThrows(RuntimeException.class,
+                    () -> reminderLoan.sendDueReminder(DUE_DATE));
+
+            assertSame(failure, thrown);
+        }
+
+        @Test
+        void directReminderWithNullDateOrOnClosedLoanSendsNothing() {
+            assertThrows(IllegalArgumentException.class, () -> reminderLoan.sendDueReminder(null));
+            reminderLoan.close(DUE_DATE.plusDays(5));
+
+            assertThrows(IllegalStateException.class, () -> reminderLoan.sendDueReminder(DUE_DATE.plusDays(5)));
+
+            verifyNoInteractions(notifier);
+        }
+
+        @ParameterizedTest(name = "le {0}, dueReminderMessage renvoie le texte envoyé par sendDueReminder")
+        @ValueSource(strings = {"2026-01-12", "2026-01-15", "2026-01-16", "2026-03-07"})
+        void dueReminderMessageIsTheTextSentBySendDueReminder(LocalDate today) {
+            String message = reminderLoan.dueReminderMessage(today);
+            verifyNoInteractions(notifier);
+
+            reminderLoan.sendDueReminder(today);
+
+            verify(notifier).send(same(member), eq(message));
+        }
+
+        @Test
+        void dueReminderMessageWithNullDateOrOnClosedLoanThrows() {
+            assertThrows(IllegalArgumentException.class, () -> reminderLoan.dueReminderMessage(null));
+            reminderLoan.close(DUE_DATE);
+
+            assertThrows(IllegalStateException.class, () -> reminderLoan.dueReminderMessage(DUE_DATE));
+        }
+
+        @Test
+        void fineCalculatorFailureIsPropagatedAndNothingIsSent() {
+            ArithmeticException failure = new ArithmeticException("calcul impossible");
+            Loan broken = new Loan("L4", member, copy.getBook().addCopy("C4"), BORROWED_AT, policy,
+                    days -> { throw failure; }, notifier);
+
+            ArithmeticException thrown = assertThrows(ArithmeticException.class,
+                    () -> broken.sendDueReminder(DUE_DATE.plusDays(1)));
+
+            assertSame(failure, thrown);
+            verifyNoInteractions(notifier);
+        }
     }
 
     // --- Scénarios de bout en bout ---

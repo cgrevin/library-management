@@ -317,6 +317,39 @@ class LibraryScenarioTest {
         assertEquals(loans.subList(1, 5), library.getOverdueLoans());
     }
 
+    /**
+     * Rappels d'échéance au fil des jours : rien tant que l'échéance est à plus de 3 jours, un rappel
+     * ensuite jusqu'au jour même, puis un avis de retard dont le montant est celui de l'amende du retour.
+     */
+    @Test
+    void dueRemindersAcrossLoanLifeUntilLateReturn() {
+        Loan loan = library.borrow("333", "M1");          // échéance le 2026-01-19
+        String reminder = "\"L'Étranger\" est à rendre au plus tard le 2026-01-19.";
+
+        clock.advanceDays(10);                            // échéance dans 4 jours
+        assertEquals(0, library.sendDueReminders());
+        verifyNoInteractions(notifier);
+
+        clock.advanceDays(1);                             // échéance dans 3 jours
+        assertEquals(1, library.sendDueReminders());
+        clock.advanceDays(3);                             // échéance aujourd'hui
+        assertEquals(1, library.sendDueReminders());
+        verify(notifier, times(2)).send(same(alice), eq(reminder));
+
+        clock.advanceDays(10);                            // 10 jours de retard
+        assertEquals(1, library.sendDueReminders());
+        verify(notifier).send(same(alice), eq("\"L'Étranger\" devait être rendu le 2026-01-19 : retard de 10 jour(s)."
+                + " Amende due à ce jour : 2,00 €."));
+        assertEquals(new BigDecimal("0.00"), alice.unpaidFines());
+
+        Fine fine = library.giveBack(loan.getCopy().getCopyId()).orElseThrow();
+
+        assertEquals(new BigDecimal("2.00"), fine.getAmount());
+        assertEquals(fine.getAmount(), alice.unpaidFines());
+        assertEquals(0, library.sendDueReminders());
+        verifyNoMoreInteractions(notifier);
+    }
+
     @Test
     void reservingMemberReceivesSimulatedEmail() {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -333,7 +366,7 @@ class LibraryScenarioTest {
         withEmail.reserve("777", "M2");
         withEmail.giveBack(loan.getCopy().getCopyId());
 
-        assertEquals("[E-mail simulé via smtp.example.com] À : Bob <bob@example.com> | \"La Chute\" est disponible : "
+        assertEquals("[E-mail simulé via smtp.example.com] À : M2 <b***@example.com> | \"La Chute\" est disponible : "
                 + "l'exemplaire " + loan.getCopy().getCopyId() + " vous est réservé." + System.lineSeparator(),
                 output.toString(StandardCharsets.UTF_8));
     }

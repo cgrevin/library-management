@@ -13,6 +13,7 @@ import com.example.library.policy.FineCalculator;
 import com.example.library.policy.LoanPolicy;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,6 +40,9 @@ import java.util.Optional;
  * </ul>
  */
 public class Library {
+
+    /** Nombre de jours avant l'échéance à partir duquel un rappel est envoyé. */
+    public static final int REMINDER_DAYS_BEFORE_DUE = 3;
 
     private final LoanPolicy policy;
     private final FineCalculator fineCalculator;
@@ -254,6 +258,39 @@ public class Library {
     public List<Loan> getOverdueLoans() {
         LocalDate today = today();
         return loans.stream().filter(loan -> loan.isOverdue(today)).toList();
+    }
+
+    /**
+     * Envoie, pour chaque emprunt actif dont l'exemplaire n'est pas perdu, un rappel si l'échéance tombe
+     * dans 0 à {@value #REMINDER_DAYS_BEFORE_DUE} jours, ou un avis de retard avec l'amende due à ce jour.
+     * Sans mémoire entre les appels. Un envoi qui échoue (exception du {@link Notifier}) n'interrompt pas
+     * les suivants et n'est pas compté. Une erreur de construction du message (par exemple du
+     * {@link FineCalculator}) n'est pas un échec d'envoi : elle est propagée.
+     *
+     * @return le nombre de messages envoyés avec succès
+     */
+    public int sendDueReminders() {
+        LocalDate today = today();
+        int sent = 0;
+        for (Loan loan : loans) {
+            if (loan.getStatus() != LoanStatus.ACTIVE || loan.getCopy().getStatus() == CopyStatus.LOST) {
+                continue;
+            }
+            long daysLeft = ChronoUnit.DAYS.between(today, loan.getDueDate());
+            boolean dueSoon = daysLeft >= 0 && daysLeft <= REMINDER_DAYS_BEFORE_DUE;
+            if (!dueSoon && !loan.isOverdue(today)) {
+                continue;
+            }
+            // Construit hors du try : une erreur de calcul ou d'état n'est pas un échec d'envoi.
+            String message = loan.dueReminderMessage(today);
+            try {
+                notifier.send(loan.getMember(), message);
+                sent++;
+            } catch (RuntimeException e) {
+                // Échec d'envoi : emprunt non compté, on passe au suivant sans rien journaliser.
+            }
+        }
+        return sent;
     }
 
     // --- Réservations ---

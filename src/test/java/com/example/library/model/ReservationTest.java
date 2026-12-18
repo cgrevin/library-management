@@ -143,7 +143,9 @@ class ReservationTest {
 
         withEmail.fulfill(copy);
 
-        assertTrue(output.toString(StandardCharsets.UTF_8).contains("bob@example.com"));
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("b***@example.com"));
+        assertFalse(printed.contains("bob@example.com"));
     }
 
     @Test

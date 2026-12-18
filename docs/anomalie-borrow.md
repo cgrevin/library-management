@@ -19,10 +19,10 @@ Un exemplaire peut aussi devenir `AVAILABLE` sans passer par `Library`, car les 
 - `Book.addCopy(copyId)` appelé directement sur un livre du catalogue ;
 - `BookCopy.markReturned()` ou `BookCopy.releaseReservation()` appelés directement.
 
-Dans ce cas, l'exemplaire reste `AVAILABLE` alors qu'une réservation attend toujours. `borrow` se comporte alors ainsi (`Library.java`, lignes 186 à 207) :
+Dans ce cas, l'exemplaire reste `AVAILABLE` alors qu'une réservation attend toujours. `borrow` se comporte alors ainsi (`Library.java`, lignes 190 à 211) :
 
-1. **Le membre qui a réservé est refusé.** Sa réservation n'a pas d'exemplaire mis de côté, donc la ligne 194 lève `IllegalStateException` (« La réservation … attend encore un exemplaire »).
-2. **Tout autre membre peut emprunter l'exemplaire.** Rien ne vérifie qu'une réservation d'un autre membre attend ce livre : le premier exemplaire `AVAILABLE` lui est prêté (ligne 202).
+1. **Le membre qui a réservé est refusé.** Sa réservation n'a pas d'exemplaire mis de côté, donc la ligne 198 lève `IllegalStateException` (« La réservation … attend encore un exemplaire »).
+2. **Tout autre membre peut emprunter l'exemplaire.** Rien ne vérifie qu'une réservation d'un autre membre attend ce livre : le premier exemplaire `AVAILABLE` lui est prêté (ligne 206).
 
 ## Scénario de reproduction
 

@@ -3,6 +3,7 @@ package com.example.library.model;
 import com.example.library.notification.Notifier;
 import com.example.library.policy.FineCalculator;
 import com.example.library.policy.LoanPolicy;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
@@ -112,12 +113,37 @@ public class Loan {
     }
 
     /**
-     * Envoie au membre un rappel d'échéance par le {@link Notifier} injecté : date de retour
-     * attendue, ou nombre de jours de retard si l'échéance est dépassée à {@code today}.
+     * Amende accumulée à {@code date} si l'exemplaire était rendu ce jour-là, calculée par le
+     * {@link FineCalculator} (0 jour de retard si l'échéance n'est pas dépassée). Ne crée aucune {@link Fine}.
      *
-     * @throws IllegalStateException si l'emprunt est clos
+     * @param date date à laquelle l'amende est estimée
+     * @return le montant calculé par le {@link FineCalculator} pour les jours de retard à {@code date}
+     * @throws IllegalArgumentException si la date est absente
+     * @throws IllegalStateException    si l'emprunt est clos
      */
-    public void sendDueReminder(LocalDate today) {
+    public BigDecimal accruedFine(LocalDate date) {
+        if (date == null) {
+            throw new IllegalArgumentException("La date est obligatoire.");
+        }
+        if (status != LoanStatus.ACTIVE) {
+            throw new IllegalStateException("L'emprunt " + id + " est clos (statut " + status + ").");
+        }
+        long daysLate = Math.max(0, ChronoUnit.DAYS.between(dueDate, date));
+        return fineCalculator.compute(daysLate);
+    }
+
+    /**
+     * Texte du rappel d'échéance, sans l'envoyer : date de retour attendue, ou, si l'échéance est
+     * dépassée à {@code today}, nombre de jours de retard et amende due à ce jour
+     * ({@link #accruedFine(LocalDate)}, au format {@code 2,00 €}). Le texte ne contient aucune donnée
+     * personnelle du membre.
+     *
+     * @param today date du jour
+     * @return le message à envoyer au membre
+     * @throws IllegalArgumentException si la date est absente
+     * @throws IllegalStateException    si l'emprunt est clos
+     */
+    public String dueReminderMessage(LocalDate today) {
         if (today == null) {
             throw new IllegalArgumentException("La date est obligatoire.");
         }
@@ -125,11 +151,23 @@ public class Loan {
             throw new IllegalStateException("L'emprunt " + id + " est clos : aucun rappel à envoyer.");
         }
         String title = copy.getBook().getTitle();
-        String message = isOverdue(today)
+        return isOverdue(today)
                 ? "\"" + title + "\" devait être rendu le " + dueDate + " : retard de "
-                        + ChronoUnit.DAYS.between(dueDate, today) + " jour(s)."
+                        + ChronoUnit.DAYS.between(dueDate, today) + " jour(s). Amende due à ce jour : "
+                        + accruedFine(today).toPlainString().replace('.', ',') + " €."
                 : "\"" + title + "\" est à rendre au plus tard le " + dueDate + ".";
-        notifier.send(member, message);
+    }
+
+    /**
+     * Envoie au membre, par le {@link Notifier} injecté, le rappel d'échéance
+     * {@link #dueReminderMessage(LocalDate)}. Une exception du {@code Notifier} est propagée.
+     *
+     * @param today date du jour
+     * @throws IllegalArgumentException si la date est absente
+     * @throws IllegalStateException    si l'emprunt est clos
+     */
+    public void sendDueReminder(LocalDate today) {
+        notifier.send(member, dueReminderMessage(today));
     }
 
     /**
